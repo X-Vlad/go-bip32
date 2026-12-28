@@ -1,6 +1,6 @@
 # go-bip32
 
-![Go Version](https://img.shields.io/badge/Go-1.21+-00ADD8?style=flat&logo=go)
+![Go Version](https://img.shields.io/badge/Go-1.26.10+-00ADD8?style=flat&logo=go)
 ![License](https://img.shields.io/badge/License-MIT-green.svg)
 ![Status](https://img.shields.io/badge/Status-Stable-brightgreen.svg)
 [![Go Reference](https://pkg.go.dev/badge/github.com/X-Vlad/go-bip32.svg)](https://pkg.go.dev/github.com/X-Vlad/go-bip32)
@@ -18,7 +18,7 @@ This is a modernized fork of the original [go-bip32](https://github.com/tyler-sm
   - `github.com/FactomProject/basen` → `github.com/btcsuite/btcd/btcutil/base58`
   - Removed deprecated `golang.org/x/crypto/ripemd160`
 - **Fixed typos** in error names and comments
-- **Added seed validation** according to BIP32 spec
+- **Master and child key validation** according to BIP32 spec (seed length is not checked)
 - **Improved error handling**
 - **Better documentation**
 
@@ -119,6 +119,8 @@ type Key struct {
 - `NewMasterKey(seed []byte) (*Key, error)` - Create master key from seed
 - `Deserialize(data []byte) (*Key, error)` - Deserialize a 82-byte key
 - `B58Deserialize(data string) (*Key, error)` - Deserialize a base58-encoded key
+- `DeserializeStrict(data []byte) (*Key, error)` - Same as `Deserialize`, but rejects every key that BIP32 calls invalid; mainnet xprv/xpub only
+- `B58DeserializeStrict(data string) (*Key, error)` - Same for a base58-encoded key
 
 ### Methods
 
@@ -145,7 +147,7 @@ This library can be used to implement:
 go test -v ./...
 ```
 
-The library passes all official BIP32 test vectors.
+Key derivation matches the official BIP32 test vectors 1-4. Of the 16 invalid keys in vector 5, `Deserialize` rejects 8. It accepts the other 8, where the key itself is valid but the header is not: unknown version, version that does not match the key type, or non-zero fingerprint / child number at depth 0. `DeserializeStrict` rejects all 16.
 
 ## License
 

@@ -103,9 +103,29 @@ func TestBip32TestVectors(t *testing.T) {
 		},
 	}
 
+	// leading zeros, https://github.com/btcsuite/btcutil/issues/172
+	vector4 := testMasterKey{
+		seed:    "3ddd5602285899a946114506157c7997e5444528f3003f6134712147db19b678",
+		privKey: "xprv9s21ZrQH143K48vGoLGRPxgo2JNkJ3J3fqkirQC2zVdk5Dgd5w14S7fRDyHH4dWNHUgkvsvNDCkvAwcSHNAQwhwgNMgZhLtQC63zxwhQmRv",
+		pubKey:  "xpub661MyMwAqRbcGczjuMoRm6dXaLDEhW1u34gKenbeYqAix21mdUKJyuyu5F1rzYGVxyL6tmgBUAEPrEz92mBXjByMRiJdba9wpnN37RLLAXa",
+		children: []testChildKey{
+			{
+				pathFragment: hStart + 0,
+				privKey:      "xprv9vB7xEWwNp9kh1wQRfCCQMnZUEG21LpbR9NPCNN1dwhiZkjjeGRnaALmPXCX7SgjFTiCTT6bXes17boXtjq3xLpcDjzEuGLQBM5ohqkao9G",
+				pubKey:       "xpub69AUMk3qDBi3uW1sXgjCmVjJ2G6WQoYSnNHyzkmdCHEhSZ4tBok37xfFEqHd2AddP56Tqp4o56AePAgCjYdvpW2PU2jbUPFKsav5ut6Ch1m",
+			},
+			{
+				pathFragment: hStart + 1,
+				privKey:      "xprv9xJocDuwtYCMNAo3Zw76WENQeAS6WGXQ55RCy7tDJ8oALr4FWkuVoHJeHVAcAqiZLE7Je3vZJHxspZdFHfnBEjHqU5hG1Jaj32dVoS6XLT1",
+				pubKey:       "xpub6BJA1jSqiukeaesWfxe6sNK9CCGaujFFSJLomWHprUL9DePQ4JDkM5d88n49sMGJxrhpjazuXYWdMf17C9T5XnxkopaeS7jGk1GyyVziaMt",
+			},
+		},
+	}
+
 	testVectorKeyPairs(t, vector1)
 	testVectorKeyPairs(t, vector2)
 	testVectorKeyPairs(t, vector3)
+	testVectorKeyPairs(t, vector4)
 }
 
 func testVectorKeyPairs(t *testing.T, vector testMasterKey) {
@@ -255,4 +275,8 @@ func assertKeySerialization(t *testing.T, key *Key, knownBase58 string) {
 	unserializedBase58, err := B58Deserialize(serializedBase58)
 	assert.NoError(t, err)
 	assert.Equal(t, key, unserializedBase58)
+
+	strict, err := B58DeserializeStrict(serializedBase58)
+	assert.NoError(t, err)
+	assert.Equal(t, key, strict)
 }

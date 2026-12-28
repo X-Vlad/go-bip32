@@ -1,7 +1,6 @@
 package bip32
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"math/big"
@@ -18,11 +17,6 @@ var (
 // Hashes
 //
 
-func hashSha256(data []byte) ([]byte, error) {
-	h := sha256.Sum256(data)
-	return h[:], nil
-}
-
 func hashDoubleSha256(data []byte) ([]byte, error) {
 	h1 := sha256.Sum256(data)
 	h2 := sha256.Sum256(h1[:])
@@ -30,7 +24,7 @@ func hashDoubleSha256(data []byte) ([]byte, error) {
 }
 
 // hash160 computes RIPEMD160(SHA256(data))
-// Uses the btcutil implementation for RIPEMD160
+// Uses the inline implementation from ripemd160.go
 func hash160(data []byte) ([]byte, error) {
 	h := sha256.Sum256(data)
 	return ripemd160Hash(h[:]), nil
@@ -82,13 +76,28 @@ func publicKeyForPrivateKey(key []byte) []byte {
 	return pubKey.SerializeCompressed()
 }
 
-func addPublicKeys(key1 []byte, key2 []byte) []byte {
-	x1, y1 := expandPublicKey(key1)
-	x2, y2 := expandPublicKey(key2)
+func addPublicKeys(key1 []byte, key2 []byte) ([]byte, error) {
+	pubKey1, err := parsePublicKey(key1)
+	if err != nil {
+		return nil, err
+	}
+	pubKey2, err := parsePublicKey(key2)
+	if err != nil {
+		return nil, err
+	}
 
-	// Use the curve's Add method
-	x3, y3 := btcec.S256().Add(x1, y1, x2, y2)
-	return compressPublicKey(x3, y3)
+	var p1, p2, sum btcec.JacobianPoint
+	pubKey1.AsJacobian(&p1)
+	pubKey2.AsJacobian(&p2)
+	btcec.AddNonConst(&p1, &p2, &sum)
+
+	// The point at infinity is not a public key
+	if (sum.X.IsZero() && sum.Y.IsZero()) || sum.Z.IsZero() {
+		return nil, ErrInvalidPublicKey
+	}
+
+	sum.ToAffine()
+	return btcec.NewPublicKey(&sum.X, &sum.Y).SerializeCompressed(), nil
 }
 
 func addPrivateKeys(key1 []byte, key2 []byte) []byte {
@@ -107,55 +116,23 @@ func addPrivateKeys(key1 []byte, key2 []byte) []byte {
 	return b
 }
 
-func compressPublicKey(x *big.Int, y *big.Int) []byte {
-	var key bytes.Buffer
-
-	// Write header; 0x2 for even y value; 0x3 for odd
-	key.WriteByte(byte(0x2) + byte(y.Bit(0)))
-
-	// Write X coord; Pad the key so x is aligned with the LSB
-	xBytes := x.Bytes()
-	for i := 0; i < (PublicKeyCompressedLength - 1 - len(xBytes)); i++ {
-		key.WriteByte(0x0)
+// parsePublicKey parses a 33 byte compressed public key.
+// Returns ErrInvalidPublicKey if it does not encode a point on the curve.
+func parsePublicKey(key []byte) (*btcec.PublicKey, error) {
+	if len(key) != PublicKeyCompressedLength {
+		return nil, ErrInvalidPublicKey
 	}
-	key.Write(xBytes)
 
-	return key.Bytes()
-}
-
-// expandPublicKey decompresses a compressed public key
-func expandPublicKey(key []byte) (*big.Int, *big.Int) {
 	pubKey, err := btcec.ParsePubKey(key)
 	if err != nil {
-		// Fallback to manual decompression for compatibility
-		return expandPublicKeyManual(key)
+		return nil, ErrInvalidPublicKey
 	}
-	return pubKey.X(), pubKey.Y()
+	return pubKey, nil
 }
 
-// expandPublicKeyManual is the fallback manual decompression
-// As described at https://crypto.stackexchange.com/a/8916
-func expandPublicKeyManual(key []byte) (*big.Int, *big.Int) {
-	Y := big.NewInt(0)
-	X := big.NewInt(0)
-	X.SetBytes(key[1:])
-
-	// y² = x³ + b (since a = 0 for secp256k1)
-	ySquared := new(big.Int)
-	ySquared.Exp(X, big.NewInt(3), nil)
-	ySquared.Add(ySquared, curveParams.B)
-
-	Y.ModSqrt(ySquared, curveParams.P)
-
-	Ymod2 := new(big.Int)
-	Ymod2.Mod(Y, big.NewInt(2))
-
-	signY := uint64(key[0]) - 2
-	if signY != Ymod2.Uint64() {
-		Y.Sub(curveParams.P, Y)
-	}
-
-	return X, Y
+// isBelowCurveOrder reports whether the big-endian number is less than n
+func isBelowCurveOrder(b []byte) bool {
+	return new(big.Int).SetBytes(b).Cmp(curveParams.N) < 0
 }
 
 func validatePrivateKey(key []byte) error {
@@ -177,19 +154,8 @@ func validatePrivateKey(key []byte) error {
 	}
 
 	// Check if key is within curve order
-	keyInt := new(big.Int).SetBytes(key)
-	if keyInt.Cmp(curveParams.N) >= 0 {
+	if !isBelowCurveOrder(key) {
 		return ErrInvalidPrivateKey
-	}
-
-	return nil
-}
-
-func validateChildPublicKey(key []byte) error {
-	x, y := expandPublicKey(key)
-
-	if x.Sign() == 0 || y.Sign() == 0 {
-		return ErrInvalidPublicKey
 	}
 
 	return nil
